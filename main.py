@@ -7,12 +7,60 @@ import streamlit as st
 
 st.title("🎬 YouTube 下載器")
 
-# 環境診斷列（確認後可依需求移除或保留）
-with st.expander("環境狀態檢查", expanded=False):
+
+def _run_version(cmd: list[str]) -> str:
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        output = (proc.stdout or proc.stderr or "").strip()
+        if proc.returncode != 0:
+            return f"❌ 查詢失敗 (rc={proc.returncode}): {output or '無輸出'}"
+        return output.splitlines()[0] if output else "❌ 無版本輸出"
+    except FileNotFoundError:
+        return "❌ 找不到執行檔"
+    except subprocess.TimeoutExpired:
+        return "⚠️ 查詢逾時"
+
+
+@st.cache_data(show_spinner=False)
+def inspect_environment() -> dict[str, str]:
     node_path = shutil.which("node")
     ffmpeg_path = shutil.which("ffmpeg")
-    st.write(f"- **node**: `{node_path or '❌ 未安裝'}`")
-    st.write(f"- **ffmpeg**: `{ffmpeg_path or '❌ 未安裝'}`")
+    ytdlp_path = shutil.which("yt-dlp")
+
+    node_ver = _run_version([node_path, "-v"]) if node_path else "❌ 未安裝"
+    ffmpeg_ver = (
+        _run_version([ffmpeg_path, "-version"]) if ffmpeg_path else "❌ 未安裝"
+    )
+    ytdlp_ver = _run_version([sys.executable, "-m", "yt_dlp", "--version"])
+
+    return {
+        "node_path": node_path or "❌ 未找到",
+        "node_ver": node_ver,
+        "ytdlp_path": ytdlp_path or f"(module) {sys.executable} -m yt_dlp",
+        "ytdlp_ver": ytdlp_ver,
+        "ffmpeg_path": ffmpeg_path or "❌ 未找到",
+        "ffmpeg_ver": ffmpeg_ver,
+    }
+
+
+env_info = inspect_environment()
+
+with st.expander("環境版本與路徑檢查", expanded=True):
+    st.markdown(
+        f"""
+- **Node.js 路徑**：`{env_info["node_path"]}`
+- **Node.js 版本**：`{env_info["node_ver"]}`
+- **yt-dlp 路徑**：`{env_info["ytdlp_path"]}`
+- **yt-dlp 版本**：`{env_info["ytdlp_ver"]}`
+- **ffmpeg 路徑**：`{env_info["ffmpeg_path"]}`
+- **ffmpeg 版本**：`{env_info["ffmpeg_ver"]}`
+"""
+    )
 
 query = st.text_input("搜尋關鍵字或影片網址").strip()
 format_type = st.selectbox("下載類型", ["影片+音訊", "僅音訊(mp3)", "僅影片"])
@@ -35,11 +83,14 @@ if st.button("搜尋並下載"):
                 "-m",
                 "yt_dlp",
                 "--no-playlist",
-                "--js-runtimes",
-                "node",
                 "-o",
                 out_tmpl,
             ]
+
+            # 明確以路徑指定 JS runtime（若容器內抓不到 node 則退回預設）
+            node_exec = shutil.which("node")
+            if node_exec:
+                cmd += ["--js-runtimes", f"node:{node_exec}"]
 
             if format_type == "僅音訊(mp3)":
                 cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0"]
