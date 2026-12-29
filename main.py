@@ -15,32 +15,53 @@ if st.button("搜尋並下載"):
         st.warning("請先輸入搜尋關鍵字或影片網址。")
         st.stop()
 
+    target_input = query if query.startswith(("http://", "https://")) else f"ytsearch1:{query}"
+
     with st.spinner("處理中..."):
         with tempfile.TemporaryDirectory() as tmpdir:
             out_tmpl = str(Path(tmpdir) / "%(title)s.%(ext)s")
-            cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "-o", out_tmpl]
+            cmd = [
+                sys.executable,
+                "-m",
+                "yt_dlp",
+                "--no-playlist",
+                "-o",
+                out_tmpl,
+            ]
 
             if format_type == "僅音訊(mp3)":
                 cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0"]
-            else:
+            elif format_type == "僅影片":
                 res_map = {
-                    "最高": "best",
-                    "1080p": "best[height<=1080]",
-                    "720p": "best[height<=720]",
-                    "480p": "best[height<=480]",
+                    "最高": "bv*/b",
+                    "1080p": "bv*[height<=1080]/b[height<=1080]",
+                    "720p": "bv*[height<=720]/b[height<=720]",
+                    "480p": "bv*[height<=480]/b[height<=480]",
                 }
                 cmd += ["-f", res_map[quality]]
+            else:
+                # 影片+音訊：最高畫質不傳 -f，讓 yt-dlp 自動挑最佳影音並合併
+                if quality != "最高":
+                    height_map = {
+                        "1080p": "bv*[height<=1080]+ba/b[height<=1080]/best",
+                        "720p": "bv*[height<=720]+ba/b[height<=720]/best",
+                        "480p": "bv*[height<=480]+ba/b[height<=480]/best",
+                    }
+                    cmd += ["-f", height_map[quality]]
+                cmd += ["--merge-output-format", "mp4"]
 
-            cmd.append(query)
+            cmd.append(target_input)
             result = subprocess.run(cmd, capture_output=True, text=True)
 
             if result.returncode != 0:
                 st.error(f"❌ 錯誤：{result.stderr}")
             else:
-                files = list(Path(tmpdir).iterdir())
+                files = [p for p in Path(tmpdir).iterdir() if p.is_file()]
                 if not files:
                     st.warning("執行完成但找不到輸出檔案，請檢查關鍵字或網址。")
                 else:
+                    # 優先挑合併後的影音或 mp3 檔，避免誤抓中間暫存檔
+                    files.sort(key=lambda p: p.stat().st_size, reverse=True)
                     target = files[0]
                     st.success("✅ 下載完成！")
                     st.download_button(
