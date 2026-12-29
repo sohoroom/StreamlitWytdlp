@@ -1,10 +1,18 @@
-import sys
+import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 import streamlit as st
 
 st.title("🎬 YouTube 下載器")
+
+# 環境診斷列（確認後可依需求移除或保留）
+with st.expander("環境狀態檢查", expanded=False):
+    node_path = shutil.which("node")
+    ffmpeg_path = shutil.which("ffmpeg")
+    st.write(f"- **node**: `{node_path or '❌ 未安裝'}`")
+    st.write(f"- **ffmpeg**: `{ffmpeg_path or '❌ 未安裝'}`")
 
 query = st.text_input("搜尋關鍵字或影片網址").strip()
 format_type = st.selectbox("下載類型", ["影片+音訊", "僅音訊(mp3)", "僅影片"])
@@ -15,7 +23,9 @@ if st.button("搜尋並下載"):
         st.warning("請先輸入搜尋關鍵字或影片網址。")
         st.stop()
 
-    target_input = query if query.startswith(("http://", "https://")) else f"ytsearch1:{query}"
+    target_input = (
+        query if query.startswith(("http://", "https://")) else f"ytsearch1:{query}"
+    )
 
     with st.spinner("處理中..."):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -25,6 +35,8 @@ if st.button("搜尋並下載"):
                 "-m",
                 "yt_dlp",
                 "--no-playlist",
+                "--js-runtimes",
+                "node",
                 "-o",
                 out_tmpl,
             ]
@@ -40,7 +52,6 @@ if st.button("搜尋並下載"):
                 }
                 cmd += ["-f", res_map[quality]]
             else:
-                # 影片+音訊：最高畫質不傳 -f，讓 yt-dlp 自動挑最佳影音並合併
                 if quality != "最高":
                     height_map = {
                         "1080p": "bv*[height<=1080]+ba/b[height<=1080]/best",
@@ -54,13 +65,12 @@ if st.button("搜尋並下載"):
             result = subprocess.run(cmd, capture_output=True, text=True)
 
             if result.returncode != 0:
-                st.error(f"❌ 錯誤：{result.stderr}")
+                st.error(f"❌ 錯誤：\n{result.stderr}")
             else:
                 files = [p for p in Path(tmpdir).iterdir() if p.is_file()]
                 if not files:
                     st.warning("執行完成但找不到輸出檔案，請檢查關鍵字或網址。")
                 else:
-                    # 優先挑合併後的影音或 mp3 檔，避免誤抓中間暫存檔
                     files.sort(key=lambda p: p.stat().st_size, reverse=True)
                     target = files[0]
                     st.success("✅ 下載完成！")
